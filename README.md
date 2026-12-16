@@ -25,7 +25,7 @@ Books shown are from [Project Gutenberg](https://www.gutenberg.org).
 
 ## Features
 
-- EPUB 2 and 3, and plain text (including Project Gutenberg files)
+- EPUB 2 and 3, PDF (text reflowed like an EPUB), and plain text (including Project Gutenberg files)
 - Two pages side by side when spanned, one page on a single screen or phone
 - Page curl that follows your finger, including across the hinge
 - Justified, hyphenated text with widow and orphan control

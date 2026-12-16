@@ -75,7 +75,7 @@ data class Position(val chapter: Int, val block: Int, val char: Int) : Comparabl
     }
 }
 
-enum class BookFormat(val extension: String) { Epub("epub"), Text("txt") }
+enum class BookFormat(val extension: String) { Epub("epub"), Text("txt"), Pdf("pdf") }
 
 data class Bookmark(val position: Position, val label: String, val createdAt: Long)
 

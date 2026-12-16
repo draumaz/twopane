@@ -28,6 +28,8 @@ object TextParser {
         return (title ?: file.nameWithoutExtension.replace('_', ' ')) to author
     }
 
+    fun isChapterLine(text: String): Boolean = ChapterLine.matches(text)
+
     fun parse(file: File, id: String, title: String, author: String?): Book {
         var lines = read(file).lines()
         val start = lines.indexOfFirst { it.startsWith("*** START OF") }

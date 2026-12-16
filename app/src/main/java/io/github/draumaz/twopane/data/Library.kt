@@ -3,7 +3,10 @@ package io.github.draumaz.twopane.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +22,7 @@ import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.zip.ZipFile
+import kotlin.math.roundToInt
 
 /**
  * The shelf. Each book is copied into app storage as books/<id>/book.<ext> (the id is a hash of
@@ -68,8 +72,15 @@ class Library(private val context: Context) {
             val id = digest.digest().take(10).joinToString("") { "%02x".format(it) }
             entries.value.firstOrNull { it.id == id }?.let { return it }
 
-            val isZip = tmp.inputStream().use { s -> ByteArray(2).also { s.read(it) }.contentEquals(byteArrayOf(0x50, 0x4B)) }
-            val format = if (isZip) BookFormat.Epub else BookFormat.Text
+            val head = ByteArray(5).also { b -> tmp.inputStream().use { it.read(b) } }
+            val ascii = String(head, Charsets.US_ASCII)
+            val isZip = ascii.startsWith("PK")
+            val isPdf = ascii.startsWith("%PDF-")
+            val format = when {
+                isZip -> BookFormat.Epub
+                isPdf -> BookFormat.Pdf
+                else -> BookFormat.Text
+            }
             val dir = File(root, id).apply { mkdirs() }
             val dest = File(dir, "book.${format.extension}")
             tmp.copyTo(dest, overwrite = true)
@@ -81,6 +92,14 @@ class Library(private val context: Context) {
                         throw IllegalArgumentException("$name isn't a readable EPUB")
                     }
                     val cover = meta.coverPath?.let { saveCover(dest, it, coverFile(id)) } ?: false
+                    BookEntry(id, meta.title ?: name.substringBeforeLast('.'), meta.author, format, System.currentTimeMillis(), hasCover = cover)
+                }
+                BookFormat.Pdf -> {
+                    val meta = runCatching { PdfParser.readMeta(dest) }.getOrElse {
+                        dir.deleteRecursively()
+                        throw IllegalArgumentException("$name isn't a readable PDF")
+                    }
+                    val cover = savePdfCover(dest, coverFile(id))
                     BookEntry(id, meta.title ?: name.substringBeforeLast('.'), meta.author, format, System.currentTimeMillis(), hasCover = cover)
                 }
                 BookFormat.Text -> {
@@ -112,9 +131,36 @@ class Library(private val context: Context) {
         }
     }.getOrDefault(false)
 
+    /** Renders the first PDF page as a white-backed JPEG cover, at most 720px tall. */
+    private fun savePdfCover(pdf: File, out: File): Boolean = runCatching {
+        ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+            PdfRenderer(fd).use { renderer ->
+                if (renderer.pageCount <= 0) {
+                    false
+                } else {
+                    val page = renderer.openPage(0)
+                    try {
+                        val scale = minOf(1f, 720f / page.height.coerceAtLeast(1))
+                        val w = (page.width * scale).roundToInt().coerceAtLeast(1)
+                        val h = (page.height * scale).roundToInt().coerceAtLeast(1)
+                        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                        Canvas(bmp).drawColor(android.graphics.Color.WHITE)
+                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        val saved = out.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                        bmp.recycle()
+                        saved
+                    } finally {
+                        page.close()
+                    }
+                }
+            }
+        }
+    }.getOrDefault(false)
+
     fun parse(entry: BookEntry): Book {
         val book = when (entry.format) {
             BookFormat.Epub -> EpubParser.parse(bookFile(entry), entry.id)
+            BookFormat.Pdf -> PdfParser.parse(bookFile(entry), entry.id, entry.title, entry.author)
             BookFormat.Text -> TextParser.parse(bookFile(entry), entry.id, entry.title, entry.author)
         }
         if (book.chapters.all { it.blocks.isEmpty() }) {

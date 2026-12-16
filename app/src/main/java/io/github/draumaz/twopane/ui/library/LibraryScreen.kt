@@ -82,7 +82,7 @@ import io.github.draumaz.twopane.ui.components.rememberSpin
 import kotlinx.coroutines.flow.Flow
 import kotlin.math.roundToInt
 
-private val BookTypes = arrayOf("application/epub+zip", "text/plain", "application/octet-stream")
+private val BookTypes = arrayOf("application/epub+zip", "application/pdf", "text/plain", "application/octet-stream")
 
 @Composable
 fun LibraryScreen(
@@ -331,7 +331,7 @@ private fun EmptyShelf(onAdd: () -> Unit) {
         }
         Text("Your shelf is empty", style = MaterialTheme.typography.headlineSmallEmphasized, modifier = Modifier.padding(top = 24.dp))
         Text(
-            "Add EPUB or plain-text books to start reading.",
+            "Add EPUB, PDF or plain-text books to start reading.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
