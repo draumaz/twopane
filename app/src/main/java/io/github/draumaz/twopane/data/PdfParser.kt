@@ -1,6 +1,7 @@
 package io.github.draumaz.twopane.data
 
 import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
 import java.io.File
@@ -41,13 +42,58 @@ object PdfParser {
         return Book(id, title, author, reflow.chapters, reflow.toc)
     }
 
+    /**
+     * PDFBox reports a line as a series of word callbacks, grouped by its own line separator
+     * hooks. Collect those words back into one line and drop rotated margin watermarks, which
+     * would otherwise be chopped into stray words and paragraphs.
+     */
     private class LineCollector : PDFTextStripper() {
         val lines = mutableListOf<PdfLine>()
+        private val lineText = StringBuilder()
+        private val linePositions = mutableListOf<TextPosition>()
+
+        init {
+            // Tightly kerned spaces can be narrower than the default tolerance assumes.
+            averageCharTolerance = 0.2f
+        }
 
         override fun writeString(text: String, textPositions: MutableList<TextPosition>?) {
             val positions = textPositions ?: return
-            if (positions.isEmpty() || text.isBlank()) return
-            val clean = text.replace(Regex("\\s+"), " ").trim()
+            if (positions.isEmpty() || text.isEmpty()) return
+            lineText.append(text)
+            linePositions.addAll(positions)
+        }
+
+        override fun writeWordSeparator() {
+            if (lineText.isNotEmpty() && !lineText.last().isWhitespace()) lineText.append(' ')
+        }
+
+        override fun writeLineSeparator() {
+            flushLine()
+        }
+
+        override fun startPage(page: PDPage) {
+            flushLine()
+            super.startPage(page)
+        }
+
+        override fun endPage(page: PDPage) {
+            flushLine()
+            super.endPage(page)
+        }
+
+        private fun flushLine() {
+            val raw = lineText.toString()
+            val positions = linePositions.toList()
+            lineText.setLength(0)
+            linePositions.clear()
+            if (raw.isBlank() || positions.isEmpty()) return
+
+            val dir = positions.firstOrNull { it.unicode.isNotBlank() }?.dir ?: 0f
+            val normalized = ((dir % 360f) + 360f) % 360f
+            if (normalized > 45f && normalized < 315f) return
+
+            val clean = raw.replace(Regex("\\s+"), " ").trim()
             if (clean.isEmpty()) return
 
             val sizes = positions.map { it.fontSizeInPt }

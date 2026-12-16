@@ -102,6 +102,41 @@ class PdfTextTest {
     }
 
     @Test
+    fun mergesConsecutiveTitleHeadingLines() {
+        val pages = listOf(
+            PdfPage(
+                listOf(
+                    PdfLine("LINGUISTIC EVIDENCE SUGGESTS", 18f, true, 150f, 350f, 100f),
+                    PdfLine("THE SAME LANGUAGE", 18f, true, 180f, 320f, 122f),
+                    body("The article starts here with plenty of ordinary body text.", 160f),
+                ),
+                612f,
+            ),
+        )
+        val result = PdfText.reflow(pages)
+        assertEquals(1, result.chapters.size)
+        val title = "LINGUISTIC EVIDENCE SUGGESTS THE SAME LANGUAGE"
+        assertEquals(title, result.chapters.single().title)
+        assertEquals(title, result.chapters.single().blocks.first().text)
+        assertEquals(title, result.toc.single().title)
+    }
+
+    @Test
+    fun joinsCompoundHyphenWithoutSpace() {
+        val pages = listOf(
+            PdfPage(
+                listOf(
+                    body("was borrowed into Proto-", 100f),
+                    body("Mongolic and spread.", 120f),
+                ),
+                612f,
+            ),
+        )
+        val text = PdfText.reflow(pages).chapters.single().blocks.single().text
+        assertEquals("was borrowed into Proto-Mongolic and spread.", text)
+    }
+
+    @Test
     fun returnsEmptyForNoLines() {
         val result = PdfText.reflow(emptyList())
         assertTrue(result.chapters.isEmpty())

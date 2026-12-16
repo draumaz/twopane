@@ -71,6 +71,8 @@ object PdfText {
         var prev: PdfLine? = null
         var prevRightEdge = Float.MAX_VALUE
         var prevPage = -1
+        var openHeadingOnly = false
+        var headingPage = -1
 
         fun flushParagraph() {
             val text = para.toString().trim()
@@ -86,6 +88,15 @@ object PdfText {
                 val subheading = !chapterLike && isSubheading(line, bodySize)
                 if (chapterLike) {
                     flushParagraph()
+                    if (openHeadingOnly && blocks.size == 1 && headingPage == pageIndex && currentTitle != null) {
+                        // A title set over two lines is one chapter heading, not two chapters.
+                        val combined = currentTitle + " " + line.text
+                        currentTitle = combined
+                        blocks[0] = Block(BlockKind.Heading, combined, level = 2)
+                        val entry = toc.last()
+                        toc[toc.lastIndex] = TocEntry(combined, entry.chapter, entry.block, entry.depth)
+                        continue
+                    }
                     if (blocks.isNotEmpty()) {
                         chapters += Chapter(currentTitle, blocks, emptyMap())
                         blocks = mutableListOf()
@@ -93,13 +104,17 @@ object PdfText {
                     currentTitle = line.text
                     toc += TocEntry(line.text, chapters.size, 0, 0)
                     blocks += Block(BlockKind.Heading, line.text, level = 2)
+                    openHeadingOnly = true
+                    headingPage = pageIndex
                     continue
                 }
                 if (subheading) {
                     flushParagraph()
                     blocks += Block(BlockKind.Heading, line.text, level = 3)
+                    openHeadingOnly = false
                     continue
                 }
+                openHeadingOnly = false
 
                 val previous = prev
                 if (para.isNotEmpty() && previous != null &&
@@ -109,10 +124,9 @@ object PdfText {
                 }
                 if (para.isEmpty()) {
                     para.append(line.text)
-                } else if (previous != null && endsHyphen(previous.text) &&
-                    line.text.firstOrNull()?.isLowerCase() == true
-                ) {
-                    para.setLength(para.length - 1)
+                } else if (previous != null && endsHyphen(previous.text)) {
+                    // "differ-" + "ent" drops the hyphen; "Proto-" + "Mongolic" keeps it.
+                    if (line.text.firstOrNull()?.isLowerCase() == true) para.setLength(para.length - 1)
                     para.append(line.text)
                 } else {
                     para.append(' ').append(line.text)
@@ -143,7 +157,7 @@ object PdfText {
                 keyPages.getOrPut(key) { mutableSetOf() }.add(pageIndex)
             }
         }
-        val threshold = maxOf(2, (pages.size + 1) / 2)
+        val threshold = maxOf(2, pages.size / 3)
         return pages.map { page ->
             val last = page.lines.lastIndex
             PdfPage(
@@ -190,7 +204,7 @@ object PdfText {
         bodySize: Float,
         bodyLeft: Float,
     ): Boolean {
-        if (endsHyphen(prev.text) && cur.text.firstOrNull()?.isLowerCase() == true) return false
+        if (endsHyphen(prev.text)) return false
         if (abs(cur.fontSize - prev.fontSize) > bodySize * 0.15f) return true
         val short = prev.endX < prevRightEdge - prev.fontSize * 2f
         if (prevPage != page) return short
